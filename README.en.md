@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://www.nuget.org/packages/Mortise.UiaAccessibility"><img src="https://img.shields.io/nuget/v/Mortise.UiaAccessibility?label=Mortise.UiaAccessibility&logo=nuget" alt="NuGet" /></a>
   <a href="https://www.nuget.org/packages/Mortise.Accessibility.Locator.Json"><img src="https://img.shields.io/nuget/v/Mortise.Accessibility.Locator.Json?label=Mortise.Accessibility.Locator.Json&logo=nuget" alt="NuGet" /></a>
-  <a href="https://github.com/YanZhiwei/Mortise.Automation.Framework/actions/workflows/dotnet.yml"><img src="https://github.com/YanZhiwei/Mortise.Automation.Framework/actions/workflows/dotnet.yml/badge.svg?branch=dev" alt="Build" /></a>
+  <a href="https://github.com/YanZhiwei/Mortise/actions/workflows/dotnet.yml"><img src="https://github.com/YanZhiwei/Mortise/actions/workflows/dotnet.yml/badge.svg?branch=dev" alt="Build" /></a>
   <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/.NET-8.0-512BD4" alt=".NET 8" />
 </p>
@@ -203,15 +203,15 @@ progress.
 ## Building from source
 
 ```bash
-git clone https://github.com/YanZhiwei/Mortise.Automation.Framework.git
-cd Mortise.Automation.Framework
+git clone https://github.com/YanZhiwei/Mortise.git
+cd Mortise
 dotnet restore Mortise.sln
 dotnet build Mortise.sln -c Release
 dotnet test Mortise.sln -c Release
 ```
 
 The default branch is `dev`. Builds are validated by the
-[Build workflow](https://github.com/YanZhiwei/Mortise.Automation.Framework/actions/workflows/dotnet.yml).
+[Build workflow](https://github.com/YanZhiwei/Mortise/actions/workflows/dotnet.yml).
 
 ### Repository layout
 
