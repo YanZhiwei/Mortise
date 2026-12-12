@@ -1,248 +1,309 @@
 <p align="center">
-  <img src="logo.png" width="128" height="128" alt="Mortise logo" />
+  <img src="logo.png" alt="Mortise logo" width="140" />
 </p>
 
 <h1 align="center">Mortise</h1>
 
 <p align="center">
-  <strong>Accessibility-first UI automation for .NET</strong><br />
-  Record an element once, resolve it again — across desktop apps and browsers.
+  A .NET UI automation framework built on the accessibility tree
 </p>
 
 <p align="center">
-  <a href="https://www.nuget.org/packages/Mortise.UiaAccessibility"><img src="https://img.shields.io/nuget/v/Mortise.UiaAccessibility?label=Mortise.UiaAccessibility&logo=nuget" alt="NuGet" /></a>
-  <a href="https://www.nuget.org/packages/Mortise.Accessibility.Locator.Json"><img src="https://img.shields.io/nuget/v/Mortise.Accessibility.Locator.Json?label=Mortise.Accessibility.Locator.Json&logo=nuget" alt="NuGet" /></a>
+  <a href="https://www.nuget.org/packages/Mortise.UiaAccessibility"><img src="https://img.shields.io/nuget/vpre/Mortise.UiaAccessibility?label=nuget&color=004880" alt="NuGet" /></a>
   <a href="https://github.com/YanZhiwei/Mortise/actions/workflows/dotnet.yml"><img src="https://github.com/YanZhiwei/Mortise/actions/workflows/dotnet.yml/badge.svg?branch=dev" alt="Build" /></a>
-  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/github/license/YanZhiwei/Mortise" alt="License" />
   <img src="https://img.shields.io/badge/.NET-8.0-512BD4" alt=".NET 8" />
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong>
+  <a href="README.md">简体中文</a> · <b>English</b>
 </p>
 
-> **Status: alpha (0.0.1).** The UIA, locator and highlighter paths are usable today. The Chromium
-> provider and Linux support are still under construction. Public APIs may change between alpha
-> builds.
+> **Status: early preview (0.0.1-alpha).** Windows desktop UIA support is usable today. Browser and cross-platform modules are still under construction, and public APIs may change between releases.
 
-## Why Mortise
+## Overview
 
-Most UI automation starts with fixed coordinates or browser DOM selectors. Both break easily: the
-window moves, the DPI scale changes, a component is re-rendered, or the page is wrapped in another
-iframe.
+Mortise (榫卯, a traditional Chinese joinery technique) connects automation to applications through **structure**, not coordinates.
 
-Mortise takes the accessibility tree as the source of truth. It can:
+Most UI automation scripts rely on screen positions, screenshot matching, or hard-coded control paths, so they break as soon as the interface changes. Mortise takes a different route: it reads the **accessibility tree** exposed by the operating system, records a control together with its ancestor chain as a readable, persistable locator file (`.locator`), and resolves the same control by structure on the next run.
 
-1. **Detect** an element under a screen point through a platform accessibility provider.
-2. **Record** the element together with its ancestor component chain (name, control type, automation
-   id, class name, dialog/password flags).
-3. **Store** that chain as a portable locator in JSON.
-4. **Resolve** the locator against the live application to get the element back.
-5. **Highlight or act on** the element — draw an overlay or invoke a component action.
+The repository currently covers two layers:
 
-The name comes from *榫卯* (sǔnmǎo), the traditional Chinese joinery that holds parts together without
-nails. The framework follows the same idea: small, well-defined pieces that fit together.
+- **Desktop applications**: control recording, stable identity generation, JSON persistence, and re-location on top of Windows UI Automation (UIA3 / FlaUI).
+- **Browsers**: a unified abstraction for browser instances, pages, and coordinate conversion, preparing for deeper Chromium integration (the current implementation is a preview skeleton).
 
 ## Features
 
-- **Provider-based architecture** — a provider-agnostic core (`Accessible`, `AccessibleComponent`,
-  `AccessibleDetector`) with UIA and browser implementations.
-- **UIA on Windows** — built on [FlaUI](https://github.com/FlaUI/FlaUI) UIA3, including hit-testing
-  from a screen point, control-type mapping, recording and replaying element paths.
-- **Application-specific detectors** — plug in strategies such as the bundled WeChat detector, or
-  write your own `IUiaAccessibleDetector`.
-- **Locator storage** — save, load, query and update `.locator` JSON files with
-  `IAccessibleLocatorStorage`.
-- **Element highlighter** — draw a border and label around the matched element on Windows.
-- **Browser abstractions** — model browsers, pages, iframes and DOM points; map screen coordinates
-  to CSS pixels on multi-monitor, mixed-DPI desktops.
-- **Dependency-injection first** — register everything through `IServiceCollection`.
-- **Modern .NET** — .NET 8, nullable enabled, source-linked NuGet packages.
+- **Element recording**: hit-test a UIA element from a screen point and collect its full ancestor chain up to the top-level window.
+- **Stable identity**: generate `UniqueId` in the order `AutomationId` → `Name` → `ClassName` (for unknown control types) → `ControlType`.
+- **Structural re-location**: find a control again by combining `Id`, `ClassName`, `Name`, `IsDialog`, `IsPassword`, and `ControlType`, without relying on coordinates.
+- **JSON persistence**: one readable `.locator` file per process, suitable for version control and manual review.
+- **Pluggable detectors**: adapt applications with unusual accessibility trees through `IUiaAccessibleDetector`, `IAccessibleDescriptor`, and `AccessiblePriority`; a dedicated WeChat adapter package is available.
+- **Dependency-injection first**: `AddUiaAccessible`, `AddJsonLocator`, and `AddChromiumAccessible` plug into `Microsoft.Extensions.DependencyInjection`.
+- **Visual feedback**: a Windows overlay highlighter for debugging location results.
+- **Browser abstraction (preview)**: page navigation, back/forward, reload, script injection, DOM lookup by point, and screen ↔ web coordinate conversion.
 
-## How it works
+## Architecture
 
 ```mermaid
 flowchart LR
-    App["Automation code"] --> Core["Accessibility abstractions"]
-    Core --> UIA["UIA provider<br/>(FlaUI UIA3)"]
-    UIA --> WeChat["WeChat detector"]
-    Core --> Chromium["Chromium provider<br/>(preview)"]
-    Chromium --> Browser["Browser abstractions"]
-    Browser --> Platform["Browser.Platform.Windows"]
-    Core --> Locator["Locator.Json"]
-    Core --> Highlighter["Highlighter.Windows"]
-```
+    subgraph Desktop["Desktop (Windows)"]
+        UIA["Mortise.UiaAccessibility<br/>FlaUI / UIA3"]
+        WeChat["Mortise.UiaAccessibility.WeChat"]
+    end
 
-A recorded element is a **stack of components**, from the top-level window down to the target. When
-the locator is resolved, Mortise walks the same path and matches each level by automation id, class
-name, name, control type and dialog/password state.
+    subgraph Browser["Browser (preview)"]
+        BA["Mortise.BrowserAccessibility"]
+        CA["Mortise.ChromiumAccessibility"]
+        PW["Mortise.Browser.Platform.Windows"]
+    end
+
+    ABS["Mortise.Accessibility.Abstractions"]
+    LOC["Mortise.Accessibility.Locator.Json"]
+    HL["Mortise.Accessibility.Highlighter.Windows"]
+
+    UIA --> ABS
+    WeChat --> UIA
+    BA --> ABS
+    CA --> BA
+    CA --> PW
+    LOC --> ABS
+    HL --> ABS
+```
 
 ## Packages
 
-| Package | Target | Purpose | State |
-| --- | --- | --- | --- |
-| [`Mortise.Accessibility.Abstractions`](https://www.nuget.org/packages/Mortise.Accessibility.Abstractions) | `net8.0` | Core accessibility model and detector contracts | Alpha |
-| [`Mortise.UiaAccessibility`](https://www.nuget.org/packages/Mortise.UiaAccessibility) | `net8.0-windows` | UIA3 provider built on FlaUI | Alpha |
-| [`Mortise.UiaAccessibility.WeChat`](https://www.nuget.org/packages/Mortise.UiaAccessibility.WeChat) | `net8.0-windows` | WeChat-specific element detector | Preview |
-| [`Mortise.Accessibility.Locator.Abstractions`](https://www.nuget.org/packages/Mortise.Accessibility.Locator.Abstractions) | `net8.0` | Locator storage contracts | Alpha |
-| [`Mortise.Accessibility.Locator.Json`](https://www.nuget.org/packages/Mortise.Accessibility.Locator.Json) | `net8.0` | JSON `.locator` file storage | Alpha |
-| [`Mortise.Accessibility.Highlighter.Abstractions`](https://www.nuget.org/packages/Mortise.Accessibility.Highlighter.Abstractions) | `net8.0` | Highlight overlay contracts | Alpha |
-| [`Mortise.Accessibility.Highlighter.Windows`](https://www.nuget.org/packages/Mortise.Accessibility.Highlighter.Windows) | `net8.0-windows` | Windows border/label overlay | Alpha |
-| [`Mortise.BrowserAccessibility`](https://www.nuget.org/packages/Mortise.BrowserAccessibility) | `net8.0` | Browser, page and DOM abstractions | Preview |
-| [`Mortise.ChromiumAccessibility`](https://www.nuget.org/packages/Mortise.ChromiumAccessibility) | `net8.0` | Chrome/Edge provider | Scaffold |
-| [`Mortise.Browser.Platform.Windows`](https://www.nuget.org/packages/Mortise.Browser.Platform.Windows) | `net8.0-windows` | Screen ↔ CSS pixel mapping | Preview |
-| [`Mortise.Browser.Platform.Linux`](https://www.nuget.org/packages/Mortise.Browser.Platform.Linux) | `net8.0` | Linux system interaction | Scaffold |
-
-*Alpha* means usable and evolving. *Preview* means the API surface exists but behavior is
-incomplete. *Scaffold* means placeholders only.
+| Package | Target | Description |
+| --- | --- | --- |
+| [Mortise.Accessibility.Abstractions](https://www.nuget.org/packages/Mortise.Accessibility.Abstractions) | `net8.0` | Core abstractions: `Accessible`, `AccessibleComponent`, `AccessibleDetector` |
+| [Mortise.UiaAccessibility](https://www.nuget.org/packages/Mortise.UiaAccessibility) | `net8.0-windows` | Windows UIA3 implementation (FlaUI-based) and JSON converters |
+| [Mortise.UiaAccessibility.WeChat](https://www.nuget.org/packages/Mortise.UiaAccessibility.WeChat) | `net8.0-windows` | Element detector specialized for WeChat |
+| [Mortise.Accessibility.Locator.Abstractions](https://www.nuget.org/packages/Mortise.Accessibility.Locator.Abstractions) | `net8.0` | Locator storage contract |
+| [Mortise.Accessibility.Locator.Json](https://www.nuget.org/packages/Mortise.Accessibility.Locator.Json) | `net8.0` | JSON `.locator` storage |
+| [Mortise.Accessibility.Highlighter.Abstractions](https://www.nuget.org/packages/Mortise.Accessibility.Highlighter.Abstractions) | `net8.0` | Highlight rectangle contract |
+| [Mortise.Accessibility.Highlighter.Windows](https://www.nuget.org/packages/Mortise.Accessibility.Highlighter.Windows) | `net8.0-windows` | Windows highlight overlay (WinForms) |
+| [Mortise.BrowserAccessibility](https://www.nuget.org/packages/Mortise.BrowserAccessibility) | `net8.0` | Browser and page operation abstractions |
+| [Mortise.ChromiumAccessibility](https://www.nuget.org/packages/Mortise.ChromiumAccessibility) | `net8.0` | Chromium implementation (preview) |
+| [Mortise.Browser.Platform](https://www.nuget.org/packages/Mortise.Browser.Platform) | `net8.0` | Platform interop contract |
+| [Mortise.Browser.Platform.Windows](https://www.nuget.org/packages/Mortise.Browser.Platform.Windows) | `net8.0-windows` | Windows implementation (windows, DPI, coordinates) |
+| [Mortise.Browser.Platform.Linux](https://www.nuget.org/packages/Mortise.Browser.Platform.Linux) | `net8.0` | Linux placeholder |
 
 ## Requirements
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- Windows 10/11 for the UIA and highlighter packages
-- An interactive desktop session for UI tests (some tests drive Calculator or WeChat)
+- .NET SDK 8.0 or later (build)
+- Windows 10 / 11 (UIA, WinForms highlighter, and the WeChat adapter)
+- The browser module currently targets Windows; the Linux project is a placeholder
 
-## Getting started
+## Quick start
 
-### Install
+### 1. Install
 
 ```bash
 dotnet add package Mortise.UiaAccessibility --prerelease
-dotnet add package Mortise.UiaAccessibility.WeChat --prerelease
 dotnet add package Mortise.Accessibility.Locator.Json --prerelease
-dotnet add package Mortise.Accessibility.Highlighter.Windows --prerelease
 ```
 
-### Record and resolve a UIA element
+### 2. Record and persist a control
 
 ```csharp
+using System.Drawing;
 using Microsoft.Extensions.DependencyInjection;
 using Mortise.Accessibility.Abstractions;
-using Mortise.UiaAccessibility;
-using Mortise.UiaAccessibility.Extensions;
-using Mortise.UiaAccessibility.WeChat.Configurations;
-
-var services = new ServiceCollection();
-services.AddUiaAccessible(options => options.AddWeChatAccessible());
-using var provider = services.BuildServiceProvider();
-
-var accessible = provider.GetRequiredService<Accessible>();
-var detector = (UiaAccessibleDetector)accessible.Detector;
-
-// Pick an element from the desktop and record its ancestor chain.
-var element = detector.DesktopElement.FindFirstDescendant(cf => cf.ByName("1"))
-    ?? throw new InvalidOperationException("Element not found.");
-
-accessible.Record(element);
-Console.WriteLine(accessible.UniqueId); // e.g. "num1Button"
-
-// Later, resolve the recorded path and interact with it.
-var found = accessible.FindComponent(accessible) as UiaAccessibleComponent;
-found?.Click();
-```
-
-### Persist locators as JSON
-
-```csharp
 using Mortise.Accessibility.Locator.Abstractions;
 using Mortise.Accessibility.Locator.Json.Extensions;
+using Mortise.UiaAccessibility;
 using Mortise.UiaAccessibility.Converters;
+using Mortise.UiaAccessibility.Extensions;
 
+var services = new ServiceCollection();
+services.AddUiaAccessible(_ => { /* register app-specific detectors here (optional) */ });
 services.AddJsonLocator(
     options => options.UseLocalStorage(),
     [new UiaAccessibleConverter(), new UiaAccessibleComponentConverter()]);
 
-var storage = provider.GetRequiredService<IAccessibleLocatorStorage>();
+await using var provider = services.BuildServiceProvider();
+var accessible = provider.GetRequiredService<Accessible>();
+var locators = provider.GetRequiredService<IAccessibleLocatorStorage>();
 
-storage.Add(accessible);
-storage.Save(); // writes <FileName>.locator files
+// 1. Capture the control under the cursor (for example, Calculator's "1" button).
+var component = accessible.Detector.FromPoint(new Point(120, 640));
+if (component is null) return;
 
-// In another run:
-storage.Load();
-var saved = storage.AccessibleDict["CalculatorApp"].First();
+accessible.Record(component.NativeElement);      // collect the ancestor chain
+Console.WriteLine(accessible.UniqueId);          // e.g. num1Button
+
+// 2. Persist it to .locators/{FileName}.locator.
+locators.Add(accessible);
+locators.Save();
+
+// 3. Later, reload it and resolve the live element with the current detector.
+locators.Load();
+var template = locators.AccessibleDict.Values.SelectMany(c => c).First();
+var live = accessible.FindComponent(template);   // the target app must be running
+
+if (live is UiaAccessibleComponent button)
+    button.Click();
 ```
 
-By default, locator files are written to `.locators` next to the application. Override `AppData` and
-`Encoding` through `JsonLocatorStorageOptions`.
+> `AddJsonLocator` registers `IAccessibleLocatorStorage` only when `options.UseLocalStorage()` is called inside the callback. The default directory is `AppContext.BaseDirectory/.locators`; override it with `options.AppData`.
+>
+> `UiaAccessibleConverter` and `UiaAccessibleComponentConverter` preserve the concrete `UiaAccessible` types during serialization. Use the `Accessible` instance created by DI (the `accessible` variable above) as the resolver when locating elements.
 
-### Highlight an element
+### 3. The generated locator file
+
+```json
+{
+  "uniqueId": "num1Button",
+  "fileName": "CalculatorApp",
+  "provider": "Uia",
+  "platform": "Win32NT",
+  "version": "3.0.0",
+  "components": [
+    {
+      "className": "ApplicationFrameWindow",
+      "name": "计算器",
+      "controlType": "Window",
+      "isDialog": false,
+      "id": null,
+      "isPassword": false
+    },
+    {
+      "className": "Button",
+      "name": "一",
+      "controlType": "Button",
+      "isDialog": false,
+      "id": "num1Button",
+      "isPassword": false
+    }
+  ]
+}
+```
+
+> The UI strings above come from a Chinese Windows locale. Use the names your target application actually exposes.
+
+Locators are grouped by process name, with one `.locator` file per process. The `components` array stores the chain from the top-level window down to the target control, so location is a structural match rather than a screenshot or a fixed screen position.
+
+## Core concepts
+
+| Type | Purpose |
+| --- | --- |
+| `Accessible` | Aggregate root of one recording: process name, provider, platform, version, and component chain |
+| `AccessibleComponent` | Control snapshot: name, control type, automation id, bounds, password/dialog flags, and more |
+| `AccessibleComponentStack` | De-duplicated ancestor chain that prevents cycles |
+| `AccessibleDetector` | Hit-tests an element by point and converts it into an `AccessibleComponent` |
+| `AccessiblePriority` | Priority between detectors (`Lowest` to `Highest`) |
+| `IAccessibleDescriptor` | Declares the process names a detector supports, so lookups can be routed by application |
+| `IAccessibleLocatorStorage` | CRUD plus load/save contract for locators |
+| `IHighlightRectangle` | Show, hide, and close a highlight rectangle |
+
+## How it works
+
+1. **Hit test**: `AccessibleDetector.FromPoint` calls UIA `FromPoint` to obtain the `AutomationElement` at a screen position.
+2. **Record**: `UiaAccessible.Record` walks parent elements up to the desktop, producing a de-duplicated `Components` chain and a `UniqueId`.
+3. **Persist**: `JsonAccessibleLocatorStorage` serializes the record into `{FileName}.locator`.
+4. **Re-locate**: `Accessible.FindComponent` builds an `AndCondition` from the recorded properties and searches the target application window again.
+5. **Act**: `UiaAccessibleComponent.Click` performs interaction through the captured native `AutomationElement`.
+
+## Adapting a custom application
+
+Some applications do not expose their business controls directly in the accessibility tree (WeChat, for example). A custom detector can correct the UIA hit-test result into the element you actually want to operate.
 
 ```csharp
-using Mortise.Accessibility.Highlighter.Abstractions;
-using Mortise.Accessibility.Highlighter.Windows;
+using System.Drawing;
+using FlaUI.Core;
+using FlaUI.Core.AutomationElements;
+using Microsoft.Extensions.DependencyInjection;
+using Mortise.Accessibility.Abstractions;
+using Mortise.UiaAccessibility;
 
-IHighlightRectangle highlight = new WindowsHighlightRectangle();
-highlight.SetLocation(found!.BoundingRectangle, found.Name);
-highlight.Hide();
-highlight.Close();
+public sealed class MyAppDescriptor : IAccessibleDescriptor
+{
+    public string[] SupportedProcessNames { get; } = ["MyApp"];
+    public string IdentityString => string.Join(",", SupportedProcessNames);
+}
+
+public sealed class MyAppDetector : IUiaAccessibleDetector
+{
+    public IAccessibleDescriptor Descriptor { get; } = new MyAppDescriptor();
+
+    public AutomationElement? FromHoveredElement(
+        Point location, AutomationElement hoveredElement, ITreeWalker treeWalker)
+    {
+        // Map the hit element to the element that makes sense for your app.
+        return hoveredElement;
+    }
+}
+
+public sealed class MyAppOptionsExtension : IUiaAccessibleOptionsExtension
+{
+    public void AddAccessible(IServiceCollection services)
+        => services.AddSingleton<IUiaAccessibleDetector, MyAppDetector>();
+}
+
+// Registration:
+services.AddUiaAccessible(options =>
+{
+    options.RegisterAccessible(new MyAppOptionsExtension());
+});
 ```
 
-### Browser support (preview)
+Or use the built-in WeChat adapter directly:
 
-`Mortise.BrowserAccessibility` defines the browser-facing contracts:
+```bash
+dotnet add package Mortise.UiaAccessibility.WeChat --prerelease
+```
 
-- `IBrowserAccessibleContext` — running browser processes, window/page rectangles, maximize/minimize.
-- `IBrowserAccessibleAction` — pages, active page, lookup by title/URL, close.
-- `IPageAccessibleAction` — activate, navigate, go back/forward, reload, inject script,
-  `ElementFromPointAsync`.
-- `Mortise.Browser.Platform.Windows` — convert screen points to CSS pixels and back, including DPI
-  scaling and multi-monitor offsets.
+```csharp
+services.AddUiaAccessible(options => options.AddWeChatAccessible());
+```
 
-The Chromium implementation (`Mortise.ChromiumAccessibility`) currently contains the detector and
-option plumbing; launch/attach and DOM actions are still being implemented. Follow the repository for
-progress.
+## Browser automation (preview)
 
-## Roadmap
+The browser module models "browser instance → page → DOM element" consistently with the desktop side and provides bidirectional conversion between screen and web coordinates. The API surface exists today; the Chromium implementation is still being built.
 
-- Complete the Chromium provider (Chrome and Edge) with real page and DOM actions.
-- Implement `Mortise.Browser.Platform.Linux`.
-- Add more application-specific detectors.
-- Implement the reserved Java accessibility provider.
-- Add an inspector/recorder tool for building locators interactively.
+| Interface | Responsibility |
+| --- | --- |
+| `BrowserAccessible` | `AttachTo(location, process)` attaches to a running browser page |
+| `IBrowserAccessibleAction` | Browser instance: enumerate / create / activate pages, close the browser |
+| `IPageAccessibleAction` | Page operations: navigation, forward/back, reload, script injection, DOM lookup by point |
+| `ISystemInteraction` | Window handle / process lookup and screen ↔ web coordinate conversion |
+| `WindowsSystemInteraction` | Windows implementation with DPI scaling and multi-monitor handling |
 
-## Building from source
+> **Current limitations**: `ChromiumAccessible.Record`, `FindComponent`, `LaunchAsync`, and `AttachTo` are not implemented yet, and `Mortise.Browser.Platform.Linux` is an empty shell. Do not depend on these APIs in production.
+
+## Build and test
 
 ```bash
 git clone https://github.com/YanZhiwei/Mortise.git
 cd Mortise
-dotnet restore Mortise.sln
-dotnet build Mortise.sln -c Release
-dotnet test Mortise.sln -c Release
+dotnet restore
+dotnet build Mortise.sln
 ```
 
-The default branch is `dev`. Builds are validated by the
-[Build workflow](https://github.com/YanZhiwei/Mortise/actions/workflows/dotnet.yml).
+The UIA tests require a Windows desktop and the Calculator app; CI currently runs the build only.
 
-### Repository layout
+## Roadmap
 
-```text
-src/
-  Mortise.Accessibility.Abstractions/          Core model, detectors, control types
-  Mortise.Accessibility.Locator.Abstractions/  Locator storage contracts
-  Mortise.Accessibility.Locator.Json/          JSON locator storage
-  Mortise.Accessibility.Highlighter.*/         Highlight overlay contracts and Windows overlay
-  UIA/
-    Mortise.UIAAccessibility/                  FlaUI UIA3 provider
-    Mortise.UiaAccessibility.WeChat/           WeChat detector
-  Browser/
-    Mortise.BrowserAccessibility/              Browser, page, frame and DOM abstractions
-    Mortise.ChromiumAccessibility/             Chrome/Edge provider
-    Mortise.Browser.Platform.*/                OS interop for coordinate mapping
-test/
-  Mortise.UiaAccessibilityTests/               UIA integration tests
-  Mortise.Accessibility.Locator.JsonTests/     Locator storage tests
-```
+- Complete the Chromium module: launch/attach, page lifecycle, script injection, and `elementFromPoint`
+- Record browser elements and reuse `.locator` persistence and re-location
+- Asynchronous UIA detection (`FromPointAsync`)
+- More providers (for example Java or cross-platform accessibility bridges)
+- Broader automated test coverage and documentation samples
 
 ## Contributing
 
-Issues and pull requests are welcome. Please target the `dev` branch and make sure the solution still
-builds. For larger changes, open an issue first so the design can be discussed.
+Issues and pull requests are welcome. Development happens on the `dev` branch. Before submitting, please make sure that:
+
+1. `dotnet build Mortise.sln` succeeds;
+2. new code follows the existing layering (Abstractions / Provider / Platform / Storage) and naming style;
+3. public API changes come with an explanation or an example.
 
 ## License
 
-[MIT](LICENSE.txt)
+Mortise is released under the [MIT License](LICENSE.txt).
 
 ## Acknowledgements
 
-- [FlaUI](https://github.com/FlaUI/FlaUI) — the UIA3 interop that powers the Windows provider.
-- The Tenon libraries — shared utilities used across the packages.
+- [FlaUI](https://github.com/FlaUI/FlaUI) for a dependable .NET wrapper over UIA.
+- [Tenon](https://github.com/YanZhiwei/Tenon) for serialization, object mapping, and Windows platform utilities.
+- Everyone who uses, reports issues against, and contributes to Mortise.
